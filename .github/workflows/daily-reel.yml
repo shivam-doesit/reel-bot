@@ -1,0 +1,40 @@
+name: daily-reel
+on:
+  schedule:
+    - cron: "30 9 * * *"     # every day 09:30 UTC (= 15:00 India time). Edit as you like.
+  workflow_dispatch:          # lets you test-run it by hand once
+permissions:
+  contents: write
+jobs:
+  reel:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y blender ffmpeg fonts-dejavu-core
+          pip install -r requirements.txt
+      - name: Write script
+        env: { GEMINI_API_KEY: "${{ secrets.GEMINI_API_KEY }}" }
+        run: python generate_script.py
+      - name: Make video
+        run: python make_video.py
+      - name: Post to Instagram
+        env:
+          IG_USER_ID: ${{ secrets.IG_USER_ID }}
+          IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
+        run: python post_instagram.py
+      - name: Refresh Instagram token
+        continue-on-error: true
+        env:
+          IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
+          GH_TOKEN: ${{ secrets.GH_PAT }}
+        run: python refresh_token.py
+      - name: Save history (also keeps the schedule alive)
+        run: |
+          git config user.name "reel-bot"; git config user.email "bot@users.noreply.github.com"
+          git add history.json; git commit -m "posted" || true; git push
